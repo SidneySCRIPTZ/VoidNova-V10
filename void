@@ -1,0 +1,578 @@
+-- VoidNova Hub - Delta Executor Script
+-- Proper Home Icon + Persistent Features
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local humanoid = character:WaitForChild("Humanoid")
+local root = character:WaitForChild("HumanoidRootPart")
+
+-- ===================== SETTINGS =====================
+local settings = {
+	speedEnabled = false,
+	jumpEnabled = false,
+	flyEnabled = false,
+	espEnabled = false,
+	noclipEnabled = false,
+	speedValue = 50,
+	jumpValue = 50,
+	flySpeed = 50
+}
+
+local flyBodyVelocity = nil
+local flyConnection = nil
+local noclipConnection = nil
+local espObjects = {}
+local isMinimized = false
+
+-- ===================== CHARACTER HANDLING (PERSISTENT) =====================
+local function applySettings()
+	if not humanoid or not root then return end
+
+	if settings.speedEnabled then
+		humanoid.WalkSpeed = settings.speedValue
+	else
+		humanoid.WalkSpeed = 16
+	end
+
+	if settings.jumpEnabled then
+		humanoid.JumpPower = settings.jumpValue
+	else
+		humanoid.JumpPower = 50
+	end
+
+	if settings.flyEnabled then
+		stopFly()
+		task.wait(0.15)
+		startFly()
+	end
+
+	if settings.noclipEnabled then
+		stopNoclip()
+		startNoclip()
+	end
+end
+
+local function onCharacterAdded(char)
+	character = char
+	humanoid = character:WaitForChild("Humanoid")
+	root = character:WaitForChild("HumanoidRootPart")
+
+	task.wait(0.2)
+	applySettings()
+end
+
+player.CharacterAdded:Connect(onCharacterAdded)
+
+-- ===================== FLY SYSTEM =====================
+function startFly()
+	if flyBodyVelocity then return end
+	if not root then return end
+
+	flyBodyVelocity = Instance.new("BodyVelocity")
+	flyBodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+	flyBodyVelocity.Velocity = Vector3.zero
+	flyBodyVelocity.Parent = root
+
+	flyConnection = RunService.RenderStepped:Connect(function()
+		if not settings.flyEnabled or not root or not humanoid then return end
+
+		local cam = workspace.CurrentCamera
+		local moveDir = Vector3.zero
+
+		if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+			moveDir += cam.CFrame.LookVector
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+			moveDir -= cam.CFrame.LookVector
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+			moveDir -= cam.CFrame.RightVector
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+			moveDir += cam.CFrame.RightVector
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+			moveDir += Vector3.new(0, 1, 0)
+		end
+		if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+			moveDir -= Vector3.new(0, 1, 0)
+		end
+
+		if humanoid.MoveDirection.Magnitude > 0 then
+			moveDir += humanoid.MoveDirection
+		end
+
+		if moveDir.Magnitude > 0 then
+			moveDir = moveDir.Unit * settings.flySpeed
+		end
+
+		flyBodyVelocity.Velocity = moveDir
+		humanoid.PlatformStand = true
+	end)
+end
+
+function stopFly()
+	if flyConnection then
+		flyConnection:Disconnect()
+		flyConnection = nil
+	end
+	if flyBodyVelocity then
+		flyBodyVelocity:Destroy()
+		flyBodyVelocity = nil
+	end
+	if humanoid then
+		humanoid.PlatformStand = false
+	end
+end
+
+-- ===================== NOCLIP =====================
+local function startNoclip()
+	if noclipConnection then return end
+
+	noclipConnection = RunService.Stepped:Connect(function()
+		if not settings.noclipEnabled or not character then return end
+
+		for _, part in pairs(character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+	end)
+end
+
+local function stopNoclip()
+	if noclipConnection then
+		noclipConnection:Disconnect()
+		noclipConnection = nil
+	end
+end
+
+-- ===================== ESP SYSTEM =====================
+local function createESP(plr)
+	if plr == player then return end
+	if espObjects[plr] then return end
+
+	local char = plr.Character
+	if not char then return end
+
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+
+	local highlight = Instance.new("Highlight")
+	highlight.Adornee = char
+	highlight.FillColor = Color3.fromRGB(100, 150, 255)
+	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+	highlight.FillTransparency = 0.6
+	highlight.OutlineTransparency = 0
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Parent = char
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Adornee = hrp
+	billboard.Size = UDim2.new(0, 200, 0, 50)
+	billboard.StudsOffset = Vector3.new(0, 3.5, 0)
+	billboard.AlwaysOnTop = true
+	billboard.Parent = hrp
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.new(1, 0, 0.5, 0)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = plr.Name
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 14
+	nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	nameLabel.TextStrokeTransparency = 0.5
+	nameLabel.Parent = billboard
+
+	local distLabel = Instance.new("TextLabel")
+	distLabel.Size = UDim2.new(1, 0, 0.5, 0)
+	distLabel.Position = UDim2.new(0, 0, 0.5, 0)
+	distLabel.BackgroundTransparency = 1
+	distLabel.Text = "0 studs"
+	distLabel.Font = Enum.Font.Gotham
+	distLabel.TextSize = 12
+	distLabel.TextColor3 = Color3.fromRGB(180, 200, 255)
+	distLabel.TextStrokeTransparency = 0.5
+	distLabel.Parent = billboard
+
+	espObjects[plr] = {
+		highlight = highlight,
+		billboard = billboard,
+		distLabel = distLabel
+	}
+end
+
+local function removeESP(plr)
+	local data = espObjects[plr]
+	if data then
+		if data.highlight then data.highlight:Destroy() end
+		if data.billboard then data.billboard:Destroy() end
+		espObjects[plr] = nil
+	end
+end
+
+local function updateESP()
+	if not settings.espEnabled then return end
+
+	for plr, data in pairs(espObjects) do
+		if plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and root then
+			local dist = math.floor((root.Position - plr.Character.HumanoidRootPart.Position).Magnitude)
+			data.distLabel.Text = dist .. " studs"
+		end
+	end
+end
+
+local function toggleESP(state)
+	settings.espEnabled = state
+
+	if state then
+		for _, plr in pairs(Players:GetPlayers()) do
+			createESP(plr)
+		end
+	else
+		for plr, _ in pairs(espObjects) do
+			removeESP(plr)
+		end
+	end
+end
+
+Players.PlayerAdded:Connect(function(plr)
+	plr.CharacterAdded:Connect(function()
+		if settings.espEnabled then
+			task.wait(0.5)
+			createESP(plr)
+		end
+	end)
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+	removeESP(plr)
+end)
+
+for _, plr in pairs(Players:GetPlayers()) do
+	plr.CharacterAdded:Connect(function()
+		if settings.espEnabled then
+			task.wait(0.5)
+			createESP(plr)
+		end
+	end)
+end
+
+RunService.RenderStepped:Connect(updateESP)
+
+-- ===================== SPEED / JUMP =====================
+local function updateSpeed()
+	if humanoid then
+		humanoid.WalkSpeed = settings.speedEnabled and settings.speedValue or 16
+	end
+end
+
+local function updateJump()
+	if humanoid then
+		humanoid.JumpPower = settings.jumpEnabled and settings.jumpValue or 50
+	end
+end
+
+-- ===================== GUI =====================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "VoidNovaHub"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+-- Main Frame
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.new(0, 540, 0, 400)
+main.Position = UDim2.new(0.5, -270, 0.5, -200)
+main.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+main.ClipsDescendants = true
+main.Parent = screenGui
+
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 14)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(70, 70, 110)
+stroke.Thickness = 1.4
+stroke.Parent = main
+
+-- Title Bar
+local titleBar = Instance.new("Frame")
+titleBar.Name = "TitleBar"
+titleBar.Size = UDim2.new(1, 0, 0, 46)
+titleBar.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = main
+
+Instance.new("UICorner", titleBar).CornerRadius = UDim.new(0, 14)
+
+local titleFix = Instance.new("Frame")
+titleFix.Size = UDim2.new(1, 0, 0, 14)
+titleFix.Position = UDim2.new(0, 0, 1, -14)
+titleFix.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+titleFix.BorderSizePixel = 0
+titleFix.Parent = titleBar
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -100, 1, 0)
+title.Position = UDim2.new(0, 18, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "VoidNova Hub"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 17
+title.TextColor3 = Color3.fromRGB(210, 210, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = titleBar
+
+-- Minimize Button
+local minimizeBtn = Instance.new("TextButton")
+minimizeBtn.Name = "Minimize"
+minimizeBtn.Size = UDim2.new(0, 32, 0, 32)
+minimizeBtn.Position = UDim2.new(1, -78, 0.5, -16)
+minimizeBtn.BackgroundColor3 = Color3.fromRGB(38, 38, 52)
+minimizeBtn.Text = "—"
+minimizeBtn.Font = Enum.Font.GothamBold
+minimizeBtn.TextSize = 18
+minimizeBtn.TextColor3 = Color3.fromRGB(180, 180, 220)
+minimizeBtn.Parent = titleBar
+Instance.new("UICorner", minimizeBtn).CornerRadius = UDim.new(0, 7)
+
+-- Close Button
+local closeBtn = Instance.new("TextButton")
+closeBtn.Name = "Close"
+closeBtn.Size = UDim2.new(0, 32, 0, 32)
+closeBtn.Position = UDim2.new(1, -40, 0.5, -16)
+closeBtn.BackgroundColor3 = Color3.fromRGB(38, 38, 52)
+closeBtn.Text = "✕"
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 15
+closeBtn.TextColor3 = Color3.fromRGB(255, 110, 110)
+closeBtn.Parent = titleBar
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 7)
+
+-- ===================== LEFT SIDEBAR =====================
+local sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Size = UDim2.new(0, 64, 1, -46)
+sidebar.Position = UDim2.new(0, 0, 0, 46)
+sidebar.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+sidebar.BorderSizePixel = 0
+sidebar.Parent = main
+
+-- Home Button with proper icon
+local homeBtn = Instance.new("ImageButton")
+homeBtn.Name = "Home"
+homeBtn.Size = UDim2.new(0, 42, 0, 42)
+homeBtn.Position = UDim2.new(0.5, -21, 0, 14)
+homeBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 70)
+homeBtn.Image = "rbxassetid://7733960981" -- Clean home icon
+homeBtn.ImageColor3 = Color3.fromRGB(210, 210, 255)
+homeBtn.ScaleType = Enum.ScaleType.Fit
+homeBtn.Parent = sidebar
+
+Instance.new("UICorner", homeBtn).CornerRadius = UDim.new(0, 10)
+
+-- ===================== CONTENT AREA =====================
+local contentHolder = Instance.new("Frame")
+contentHolder.Name = "ContentHolder"
+contentHolder.Size = UDim2.new(1, -64, 1, -46)
+contentHolder.Position = UDim2.new(0, 64, 0, 46)
+contentHolder.BackgroundTransparency = 1
+contentHolder.Parent = main
+
+local scroll = Instance.new("ScrollingFrame")
+scroll.Name = "Content"
+scroll.Size = UDim2.new(1, 0, 1, 0)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 4
+scroll.ScrollBarImageColor3 = Color3.fromRGB(100, 110, 170)
+scroll.CanvasSize = UDim2.new(0, 0, 0, 420)
+scroll.Parent = contentHolder
+
+local content = Instance.new("Frame")
+content.Name = "Inner"
+content.Size = UDim2.new(1, 0, 0, 420)
+content.BackgroundTransparency = 1
+content.Parent = scroll
+
+-- ===================== MINIMIZE =====================
+local function toggleMinimize()
+	isMinimized = not isMinimized
+
+	if isMinimized then
+		sidebar.Visible = false
+		contentHolder.Visible = false
+		main.Size = UDim2.new(0, 540, 0, 46)
+		minimizeBtn.Text = "□"
+	else
+		sidebar.Visible = true
+		contentHolder.Visible = true
+		main.Size = UDim2.new(0, 540, 0, 400)
+		minimizeBtn.Text = "—"
+	end
+end
+
+minimizeBtn.MouseButton1Click:Connect(toggleMinimize)
+
+closeBtn.MouseButton1Click:Connect(function()
+	screenGui:Destroy()
+	stopFly()
+	stopNoclip()
+	toggleESP(false)
+end)
+
+-- ===================== UI HELPERS =====================
+local function createToggle(name, yPos, default, callback)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(1, -30, 0, 32)
+	frame.Position = UDim2.new(0, 15, 0, yPos)
+	frame.BackgroundTransparency = 1
+	frame.Parent = content
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(0.7, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.Text = name
+	label.Font = Enum.Font.GothamMedium
+	label.TextSize = 14
+	label.TextColor3 = Color3.fromRGB(225, 225, 240)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = frame
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 56, 0, 24)
+	btn.Position = UDim2.new(1, -56, 0.5, -12)
+	btn.BackgroundColor3 = default and Color3.fromRGB(70, 170, 95) or Color3.fromRGB(50, 50, 65)
+	btn.Text = default and "ON" or "OFF"
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 12
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Parent = frame
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+	local state = default
+	btn.MouseButton1Click:Connect(function()
+		state = not state
+		btn.Text = state and "ON" or "OFF"
+		btn.BackgroundColor3 = state and Color3.fromRGB(70, 170, 95) or Color3.fromRGB(50, 50, 65)
+		callback(state)
+	end)
+end
+
+local function createSlider(name, yPos, min, max, default, callback)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(1, -30, 0, 48)
+	frame.Position = UDim2.new(0, 15, 0, yPos)
+	frame.BackgroundTransparency = 1
+	frame.Parent = content
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 0, 16)
+	label.BackgroundTransparency = 1
+	label.Text = name .. ": " .. default
+	label.Font = Enum.Font.Gotham
+	label.TextSize = 13
+	label.TextColor3 = Color3.fromRGB(200, 200, 220)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = frame
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, 0, 0, 8)
+	bar.Position = UDim2.new(0, 0, 0, 26)
+	bar.BackgroundColor3 = Color3.fromRGB(38, 38, 52)
+	bar.Parent = frame
+	Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 4)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(100, 120, 255)
+	fill.Parent = bar
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(0, 4)
+
+	local dragging = false
+
+	local function update(input)
+		local relative = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+		local value = math.floor(min + (max - min) * relative)
+		fill.Size = UDim2.new(relative, 0, 1, 0)
+		label.Text = name .. ": " .. value
+		callback(value)
+	end
+
+	bar.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			update(input)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			update(input)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+-- ===================== HOME PAGE OPTIONS =====================
+createToggle("Speed Boost", 12, false, function(state)
+	settings.speedEnabled = state
+	updateSpeed()
+end)
+
+createSlider("Speed", 46, 16, 200, 50, function(value)
+	settings.speedValue = value
+	if settings.speedEnabled then updateSpeed() end
+end)
+
+createToggle("Jump Boost", 100, false, function(state)
+	settings.jumpEnabled = state
+	updateJump()
+end)
+
+createSlider("Jump Power", 134, 50, 200, 50, function(value)
+	settings.jumpValue = value
+	if settings.jumpEnabled then updateJump() end
+end)
+
+createToggle("Fly", 188, false, function(state)
+	settings.flyEnabled = state
+	if state then
+		startFly()
+	else
+		stopFly()
+	end
+end)
+
+createSlider("Fly Speed", 222, 20, 150, 50, function(value)
+	settings.flySpeed = value
+end)
+
+createToggle("ESP", 276, false, function(state)
+	toggleESP(state)
+end)
+
+createToggle("Noclip", 314, false, function(state)
+	settings.noclipEnabled = state
+	if state then
+		startNoclip()
+	else
+		stopNoclip()
+	end
+end)
+
+print("[VoidNova Hub] Loaded")
